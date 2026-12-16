@@ -6,6 +6,8 @@ on:
     # GitHub cron is UTC-only, so both DST and standard-time slots are listed.
     - cron: "30 20 * * 1-5"
     - cron: "30 21 * * 1-5"
+  repository_dispatch:
+    types: [kkz-us]
   workflow_dispatch:
 
 jobs:
@@ -16,39 +18,26 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Check US close window
-        id: close-window
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          ny_zone="$(TZ=America/New_York date +%Z)"
-          triggered_schedule="${{ github.event.schedule }}"
-          if { [ "$ny_zone" = "EDT" ] && [ "$triggered_schedule" = "30 20 * * 1-5" ]; } ||
-             { [ "$ny_zone" = "EST" ] && [ "$triggered_schedule" = "30 21 * * 1-5" ]; }; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipping scheduled run for $triggered_schedule while New York is $ny_zone."
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Check local market time
+        id: clock
+        run: echo "slot=$(python3 radar_clock.py us)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
-        if: steps.close-window.outputs.should_run == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Install packages
-        if: steps.close-window.outputs.should_run == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
         run: pip install -r requirements.txt
 
       - name: Run script
-        if: steps.close-window.outputs.should_run == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          RADAR_SLOT: ${{ steps.clock.outputs.slot }}
           WATCHLIST_MARKET: us
         run: python main.py

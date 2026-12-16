@@ -1,3 +1,6 @@
+import uuid
+from radar_clock import active_slot
+
 import json
 import os
 import re
@@ -1423,6 +1426,11 @@ def send_line_message(text):
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+    slot = os.getenv("RADAR_SLOT")
+    if slot:
+        if active_slot(os.environ["WATCHLIST_MARKET"]) != slot:
+            raise RuntimeError("已超過推播時段，取消過期報告")
+        headers["X-Line-Retry-Key"] = str(uuid.uuid5(uuid.NAMESPACE_URL, "kkz/" + slot))
     payload = {
         "to": user_id,
         "messages": [{"type": "text", "text": text}],
@@ -1435,12 +1443,17 @@ def send_line_message(text):
             json=payload,
             timeout=30,
         )
+        if slot and response.status_code == 409 and response.headers.get("X-Line-Accepted-Request-Id"):
+            print("本時段報告已由 LINE 接受，略過重複推播。")
+            return
         response.raise_for_status()
         print(f"LINE 訊息發送成功，status={response.status_code}")
     except requests.RequestException as exc:
         print(f"LINE 訊息發送失敗：{exc}")
         if getattr(exc, "response", None) is not None:
             print(exc.response.text)
+        if slot:
+            raise
 
 
 def main():
