@@ -1,0 +1,35 @@
+name: US close 2026-12-16
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/us-close-20261216.yml']
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Verify Dec 16 close and require LINE acceptance
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          WATCHLIST_MARKET: us
+        run: |
+          python - <<'PY'
+          import main, os, uuid, requests
+          assert main.get_expected_price_date('us').isoformat() == '2026-12-16'
+          msg = main.build_message('us')
+          assert msg and '（12/16）' in msg.splitlines()[0]
+          r = requests.post('https://api.line.me/v2/bot/message/push',
+              headers={'Authorization':'Bearer '+os.environ['LINE_CHANNEL_ACCESS_TOKEN'],
+                       'X-Line-Retry-Key':str(uuid.uuid5(uuid.NAMESPACE_URL,'kkz/us-2026-12-16'))},
+              json={'to':os.environ['LINE_USER_ID'],'messages':[{'type':'text','text':msg}]},timeout=30)
+          assert r.status_code == 200 or (r.status_code == 409 and r.headers.get('X-Line-Accepted-Request-Id')), r.status_code
+          if msg.count('資料錯誤'):
+              print('::warning::Some quotes unavailable')
+          PY
