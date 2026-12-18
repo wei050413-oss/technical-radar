@@ -6,6 +6,15 @@ on:
   repository_dispatch:
     types: [kkz-tw]
   workflow_dispatch:
+    inputs:
+      slot:
+        description: "Expected market-YYYY-MM-DD or test (no LINE)"
+        type: string
+        required: true
+        default: "test"
+
+permissions:
+  contents: read
 
 jobs:
   run-radar:
@@ -17,24 +26,38 @@ jobs:
 
       - name: Check local market time
         id: clock
-        run: echo "slot=$(python3 radar_clock.py tw)" >> "$GITHUB_OUTPUT"
+        env:
+          EXPECTED: ${{ inputs.slot }}
+        run: |
+          slot="$(python3 radar_clock.py tw)"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$EXPECTED" == test ]]; then
+              echo "Dry run only. Active slot: $slot"
+              exit 0
+            fi
+            if [[ -z "$slot" || "$slot" != "$EXPECTED" ]]; then
+              echo "::error::Wrong market date or outside delivery window"
+              exit 1
+            fi
+          fi
+          echo "slot=$slot" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
-        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
+        if: steps.clock.outputs.slot != ''
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Install packages
-        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
+        if: steps.clock.outputs.slot != ''
         run: pip install -r requirements.txt
 
       - name: Run script
-        if: github.event_name == 'workflow_dispatch' || steps.clock.outputs.slot != ''
+        if: steps.clock.outputs.slot != ''
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           RADAR_SLOT: ${{ steps.clock.outputs.slot }}
           WATCHLIST_MARKET: tw
-        run: python main.py
+        run: python cloud_daily.py
