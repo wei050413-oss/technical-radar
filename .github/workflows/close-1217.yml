@@ -1,0 +1,53 @@
+name: Dec 17 close
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/close-1217.yml']
+permissions:
+  contents: read
+jobs:
+  report:
+    strategy:
+      fail-fast: false
+      matrix:
+        market: [us, tw]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Check closing date and LINE acceptance
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          WATCHLIST_MARKET: ${{ matrix.market }}
+        run: |
+          python - <<'PY'
+          import main, os, uuid, requests
+          from datetime import date
+          target = date(2026,12,17)
+          assert main.get_today_taipei() == date(2026,12,18)
+          market = os.environ['WATCHLIST_MARKET']
+          download = main.yf.download
+          def historical(*args, **kwargs):
+              frame = download(*args, **kwargs)
+              return frame[frame.index.date <= target] if not frame.empty else frame
+          main.yf.download = historical
+          main.get_expected_price_date = lambda *args: target
+          if market == 'tw':
+              main.get_today_taipei = lambda: target
+          msg = main.build_message(market)
+          assert msg and '（12/17）' in msg.splitlines()[0]
+          if '資料錯誤' in msg:
+              print('::warning::Missing quotes '+str(msg.count('資料錯誤')))
+          r = requests.post('https://api.line.me/v2/bot/message/push',
+              headers={'Authorization':'Bearer '+os.environ['LINE_CHANNEL_ACCESS_TOKEN'],
+                       'X-Line-Retry-Key':str(uuid.uuid5(uuid.NAMESPACE_URL,'kkz/'+market+'-2026-12-17'))},
+              json={'to':os.environ['LINE_USER_ID'],'messages':[{'type':'text','text':msg}]},timeout=30)
+          assert r.status_code == 200 or (r.status_code==409 and r.headers.get('X-Line-Accepted-Request-Id')),r.status_code
+          print('::notice::LINE HTTP '+str(r.status_code))
+          PY
