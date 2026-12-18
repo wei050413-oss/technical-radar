@@ -22,7 +22,7 @@ export default {
       const url = "https://api.github.com/repos/wei050413-oss/technical-radar/actions/workflows/" +
         files[market] + "/dispatches";
       const response = await fetch(url, {
-        method: "POST", redirect: "error",
+        method: "POST", redirect: "manual",
         headers: {"User-Agent":"kkz-radar-clock", "Content-Type":"application/json",
           "Authorization":"Bearer " + env.GH_RADAR_TOKEN, "Accept":"application/vnd.github+json"},
         body: JSON.stringify({ref:"main", inputs:{slot:expected}})

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import worker from "./clock.mjs";
 let calls = [];
 global.fetch = async (url, opts) => {
+  assert.equal(opts.redirect,"manual");
   calls.push([url.split("/").at(-2),JSON.parse(opts.body).inputs.slot]);
   return {ok:true,status:204};
 };
@@ -22,3 +23,5 @@ assert.deepEqual(calls,[["tw-daily.yml","tw-2026-12-18"],["tw-daily.yml","tw-202
  ["daily.yml","us-2026-12-18"],["daily.yml","us-2026-07-17"]]);
 global.fetch = async () => ({ok:false,status:403});
 await assert.rejects(tick("2026-12-18T21:33"),/403/);
+global.fetch = async () => ({ok:false,status:302});
+await assert.rejects(tick("2026-12-18T21:30"),/302/);
